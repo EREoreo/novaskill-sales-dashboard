@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "ascii.rest": "^1",
-    "gsap": "^3",
+    "motion": "^15",
     "three": "^0.188.0"
   },
   "devDependencies": {

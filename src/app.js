@@ -3,12 +3,12 @@ import {
   BoxGeometry, CylinderGeometry, MeshLambertMaterial, MeshBasicMaterial,
   AmbientLight, DirectionalLight, Color, UnsignedByteType, RGBAFormat, LinearFilter
 } from "three";
-import { gsap } from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { animate, inView, stagger, hover, press } from "motion";
 import { mount } from "ascii.rest";
 import * as hourglass from "ascii.rest/pieces/hourglass";
 
-gsap.registerPlugin(ScrollTrigger);
+const EASE = [0.22, 1, 0.36, 1];
+const SPRING = { type: "spring", stiffness: 260, damping: 30 };
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -182,7 +182,7 @@ function count(el, to, dec = 0, suffix = "") {
   el.dataset.v = to;
   if (reduce) { el.textContent = fmt(to, dec) + suffix; return; }
   const o = { v: from };
-  gsap.to(o, { v: to, duration: 0.9, ease: "expo.out", onUpdate: () => { el.textContent = fmt(o.v, dec) + suffix; } });
+  el._a?.stop(); el._a = animate(o.v, to, { duration: 0.9, ease: EASE, onUpdate: v => { el.textContent = fmt(v, dec) + suffix; } });
 }
 
 /* ───────── период ───────── */
@@ -218,6 +218,7 @@ const F = {
   hot: { s: [["Начали диалог", 82], ["Оформили заказ или внесли деньги", 61], ["Полностью оплатили за 14 дней", 43]], note: "Горячая заявка самая ценная: 43 из 100 оплачивают полностью. Ей нужен ответ человека в первые минуты" },
 };
 const funnelState = [0, 0, 0];
+let funTw = null;
 function drawFun() {
   const f = F[state.fun], W = innerWidth < 600 ? 24 : 50;
   $$("[data-f]").forEach(b => b.setAttribute("aria-pressed", b.dataset.f === state.fun));
@@ -232,7 +233,7 @@ function drawFun() {
     }).join("");
   };
   if (reduce) { [o.a, o.b, o.c] = f.s.map(x => x[1]); render(); }
-  else gsap.to(o, { a: f.s[0][1], b: f.s[1][1], c: f.s[2][1], duration: 0.8, ease: "expo.out", onUpdate: render });
+  else { const s0 = [o.a, o.b, o.c], s1 = f.s.map(x => x[1]); funTw?.stop(); funTw = animate(0, 1, { ...SPRING, onUpdate: k => { o.a = s0[0] + (s1[0] - s0[0]) * k; o.b = s0[1] + (s1[1] - s0[1]) * k; o.c = s0[2] + (s1[2] - s0[2]) * k; render(); } }); }
   f.s.forEach((x, k) => (funnelState[k] = x[1]));
 }
 
@@ -265,8 +266,8 @@ function drawCrew(n, load, st) {
   const from = crewPrev.n === n ? Math.min(1, crewPrev.h / load) : 0;
   crewPrev = { n, h: load };
   o.g = from;
-  crewTw?.kill();
-  crewTw = gsap.to(o, { g: 1, duration: 0.6, ease: "expo.out", onUpdate: () => crewFrame(n, load, st, o.g) });
+  crewTw?.stop();
+  crewTw = animate(o.g, 1, { ...SPRING, onUpdate: g => crewFrame(n, load, st, g) });
 }
 
 /* ───────── нагрузка ───────── */
@@ -298,7 +299,7 @@ $$("[data-rec]").forEach(b => (b.onclick = () => {
   const rec = $("#rec");
   if (!rec.classList.contains("open")) {
     rec.classList.add("open");
-    if (!reduce) gsap.from("#rec .step", { y: 12, opacity: 0, duration: 0.5, stagger: 0.06, ease: "expo.out", delay: 0.15 });
+    if (!reduce) animate("#rec .step", { opacity: [0, 1], y: [12, 0] }, { ...SPRING, delay: stagger(0.06, { startDelay: 0.15 }) });
   }
   setTimeout(() => { $("#recbox").scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }); $("#recbox").focus({ preventScroll: true }); }, 80);
 }));
@@ -320,12 +321,19 @@ function wait() {
   };
   if (reduce) { o.p = 1; paint(); return; }
   paint();
-  ScrollTrigger.create({ trigger: "#speed", start: "top 70%", once: true, onEnter: () => gsap.to(o, { p: 1, duration: 3.2, ease: "power1.inOut", onUpdate: paint }) });
+  inView("#speed", () => { animate(0, 1, { duration: 3.2, ease: "easeInOut", onUpdate: p => { o.p = p; paint(); } }); }, { margin: "0px 0px -30% 0px" });
 }
 
 /* ───────── появление секций ───────── */
-if (!reduce) {
-  $$("[data-reveal]").forEach(el => gsap.from(el, { y: 16, opacity: 0, duration: 0.7, ease: "expo.out", scrollTrigger: { trigger: el, start: "top 85%", once: true } }));
+if (!reduce && "IntersectionObserver" in window) {
+  $$("[data-reveal]").forEach(el => { el.style.opacity = 0; el.style.transform = "translateY(16px)"; });
+  inView("[data-reveal]", el => { animate(el, { opacity: 1, y: 0 }, { ...SPRING }); }, { margin: "0px 0px -12% 0px" });
+  // пружинный отклик кнопок и переключателей
+  press(".btn, .seg button, .presets button, .mrow", el => { animate(el, { scale: 0.96 }, { type: "spring", stiffness: 600, damping: 30 }); return () => animate(el, { scale: 1 }, { type: "spring", stiffness: 500, damping: 18 }); });
+  hover(".btn-primary", el => { animate(el, { y: -1 }, SPRING); return () => animate(el, { y: 0 }, SPRING); });
+  // герой появляется по словам
+  animate(".hero-copy > *", { opacity: [0, 1], y: [20, 0] }, { ...SPRING, delay: stagger(0.08) });
+  animate(".hero-stage", { opacity: [0, 1], scale: [0.96, 1] }, { duration: 1.2, ease: EASE, delay: 0.2 });
 }
 
 /* ───────── смены в ASCII: 2 символа на час ───────── */
