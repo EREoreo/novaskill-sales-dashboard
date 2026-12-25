@@ -1,9 +1,10 @@
 // Telegram бот для тестового LENIVINS.AI, Задача 2.
 // Любой email, отправленный боту, записывается на лист «Задача 2».
-// Вставьте код в Расширения → Apps Script этой таблицы,
+// Проект Apps Script (script.new или Расширения → Apps Script таблицы),
 // впишите токен от @BotFather в TOKEN и один раз запустите setup().
 
 const TOKEN = 'ВСТАВЬТЕ_ТОКЕН_ОТ_BOTFATHER';
+const SHEET_ID = '1UWxvdl0fDVxBuagYxVPG264Ew62xyi4-3T_GoOMEBGM';
 const SHEET_NAME = 'Задача 2';
 const API = 'https://api.telegram.org/bot' + TOKEN + '/';
 
@@ -46,7 +47,7 @@ function handle(m) {
     send(chatId, 'Не вижу email в сообщении. Пример: name@example.com');
     return;
   }
-  const sheet = SpreadsheetApp.getActive().getSheetByName(SHEET_NAME);
+  const sheet = SpreadsheetApp.openById(SHEET_ID).getSheetByName(SHEET_NAME);
   const user = m.from.username ? '@' + m.from.username : (m.from.first_name || '');
   found.forEach(email => sheet.appendRow([new Date(), email.toLowerCase(), user]));
   send(chatId, 'Готово, записал в таблицу: ' + found.join(', '));
