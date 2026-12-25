@@ -103,10 +103,11 @@ function asciiStage(canvas, build, opts = {}) {
         if (v.z > 1) continue;
         const sx = (v.x * 0.5 + 0.5) * cols * cw, sy = (-v.y * 0.5 + 0.5) * rows * ch;
         const tw = ctx.measureText(l.text).width;
+        const sxc = Math.max(tw / 2 + fs, Math.min(cols * cw - tw / 2 - fs, sx));
         ctx.fillStyle = "rgba(7,8,13,.85)";
-        ctx.fillRect(sx - tw / 2 - fs * 0.4, sy - fs * 0.15, tw + fs * 0.8, fs * 1.3);
+        ctx.fillRect(sxc - tw / 2 - fs * 0.4, sy - fs * 0.15, tw + fs * 0.8, fs * 1.3);
         ctx.fillStyle = l.accent ? "rgb(240,160,75)" : "rgb(238,240,245)";
-        ctx.fillText(l.text, sx, sy);
+        ctx.fillText(l.text, sxc, sy);
       }
       ctx.textAlign = "left";
       ctx.font = `500 ${ch / 1.18}px "IBM Plex Mono", ui-monospace, monospace`;
@@ -148,6 +149,7 @@ function ringScene(scene, camera) {
     }
   }
   const target = new Array(24).fill(0.01);
+  let evText = "";
   const lab = (h, r, y) => { const a = (h / 24) * Math.PI * 2; return new Vector3(Math.sin(a) * r, y, -Math.cos(a) * r); };
   const marks = [[0, "00:00"], [6, "06:00"], [12, "12:00"], [18, "18:00"]].map(([h, t]) => ({ p: lab(h, R + 1.25, 0.15), text: t }));
   let spin = reduce ? 0.35 : 0, vel = 0, drag = null;
@@ -156,7 +158,7 @@ function ringScene(scene, camera) {
   el.addEventListener("pointermove", e => { if (drag == null) return; vel = (e.clientX - drag) * 0.006; spin += vel; drag = e.clientX; });
   el.addEventListener("pointerup", () => { drag = null; });
   return {
-    set(per) { const w = P[per].w; for (let h = 0; h < 24; h++) target[h] = Math.max(0.06, (w * SHARE[h]) / 28.2 * 5.6); },
+    set(per) { const w = P[per].w; evText = `${P[per].n}, 18:30–22:30: ${Math.round(w * 0.64)} контактов`; for (let h = 0; h < 24; h++) target[h] = Math.max(0.06, (w * SHARE[h]) / 28.2 * 5.6); },
     tick(dt) {
       if (drag == null) { vel *= 0.94; spin += vel + dt * 0.16; }
       root.rotation.y = spin;
@@ -167,7 +169,7 @@ function ringScene(scene, camera) {
       root.updateMatrixWorld();
       const out = marks.map(m => ({ pos: m.p.clone().applyMatrix4(root.matrixWorld), text: m.text }));
       const top = lab(20.5, R, bars[20].scale.y + 0.7).applyMatrix4(root.matrixWorld);
-      out.push({ pos: top, text: "18:30–22:30 · 64%", accent: true });
+      out.push({ pos: top, text: evText, accent: true });
       return out;
     },
   };
