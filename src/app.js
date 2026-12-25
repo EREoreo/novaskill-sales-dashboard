@@ -1,0 +1,322 @@
+import {
+  TorusGeometry, WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, Group, Mesh,
+  BoxGeometry, CylinderGeometry, MeshLambertMaterial, MeshBasicMaterial,
+  AmbientLight, DirectionalLight, Color, UnsignedByteType, RGBAFormat, LinearFilter
+} from "three";
+import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { mount } from "ascii.rest";
+import * as hourglass from "ascii.rest/pieces/hourglass";
+
+gsap.registerPlugin(ScrollTrigger);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const fmt = (x, d = 1) => (Math.round(x * 10 ** d) / 10 ** d).toString().replace(".", ",");
+
+/* ───────── данные из задания ───────── */
+const P = [
+  { n: "июнь", w: 92, h: 9 },
+  { n: "июль", w: 127, h: 14 },
+  { n: "август", w: 176, h: 18 },
+];
+const BASE_H = 48, BASE_W = 176, CAP = 7, LAUNCH = 420;
+// 64% контактов с 18:30 до 22:30, 36% в остальные 20 часов; внутри каждой полосы поровну
+const SHARE = Array.from({ length: 24 }, (_, h) => {
+  const ev = Math.max(0, Math.min(h + 1, 22.5) - Math.max(h, 18.5));
+  return ev * 0.64 / 4 + (1 - ev) * 0.36 / 20;
+});
+const state = { per: 2, fun: "warm", n: 9, launch: false };
+
+/* ───────── ASCII-рендер сцены three.js ─────────
+   Сцена рисуется в маленькую текстуру, каждый пиксель становится символом.
+   Цвет пикселя решает роль символа: янтарь, красный, зелёный или нейтральный. */
+const RAMP = " .,:;-=+*%#@";
+const INK = { gray: [238, 240, 245], amber: [240, 160, 75], red: [229, 72, 77], green: [76, 195, 138] };
+
+function asciiStage(canvas, build, opts = {}) {
+  let gl;
+  try { gl = new WebGLRenderer({ antialias: false, alpha: false, preserveDrawingBuffer: false }); }
+  catch (e) { canvas.closest("[data-stage]")?.classList.add("no-webgl"); return null; }
+  const scene = new Scene();
+  scene.background = new Color(0x000000);
+  const camera = new PerspectiveCamera(opts.fov || 35, 1, 0.1, 200);
+  scene.add(new AmbientLight(0xffffff, 0.75));
+  const key = new DirectionalLight(0xffffff, 2.2); key.position.set(6, 10, 8); scene.add(key);
+  const rim = new DirectionalLight(0xffffff, 0.5); rim.position.set(-8, 4, -6); scene.add(rim);
+  const api = build(scene, camera);
+  const ctx = canvas.getContext("2d");
+  let cols = 0, rows = 0, cw = 0, ch = 0, rt = null, buf = null, visible = true, last = 0;
+
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+    const fs = (r.width < 520 ? 7 : opts.font || 9) * dpr;
+    ctx.font = `500 ${fs}px "IBM Plex Mono", ui-monospace, monospace`;
+    cw = ctx.measureText("M").width; ch = fs * 1.18;
+    cols = Math.max(20, Math.floor(canvas.width / cw)); rows = Math.max(10, Math.floor(canvas.height / ch));
+    rt?.dispose();
+    rt = new WebGLRenderTarget(cols, rows, { type: UnsignedByteType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter });
+    buf = new Uint8Array(cols * rows * 4);
+    camera.aspect = (cols * cw) / (rows * ch);
+    if (opts.fit) { const vf = 2 * Math.atan(Math.tan((opts.fit.fov * Math.PI) / 360) / Math.min(1, camera.aspect / opts.fit.aspect)); camera.fov = (vf * 180) / Math.PI; }
+    camera.updateProjectionMatrix();
+    ctx.textBaseline = "top";
+    draw(performance.now(), true);
+  }
+
+  function draw(t, force) {
+    if (!force && (!visible || t - last < 33)) return;
+    const dt = Math.min(0.1, (t - (last || t)) / 1000); last = t;
+    api.tick?.(dt, t / 1000);
+    gl.setRenderTarget(rt); gl.render(scene, camera);
+    gl.readRenderTargetPixels(rt, 0, 0, cols, rows, buf);
+    gl.setRenderTarget(null);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (let y = 0; y < rows; y++) {
+      const py = rows - 1 - y; // WebGL читает снизу вверх
+      for (let x = 0; x < cols; x++) {
+        const i = (py * cols + x) * 4, r = buf[i], g = buf[i + 1], b = buf[i + 2];
+        const L = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+        const mx = Math.max(r, g, b) / 255;
+        if (mx < 0.1) continue;
+        const ci = Math.min(RAMP.length - 1, Math.floor(Math.pow(mx, 0.55) * (RAMP.length - 0.01)));
+        if (ci === 0) continue;
+        let ink = INK.gray;
+        if (r > 60 && r > g * 1.25 && g > b * 1.5) ink = INK.amber;
+        else if (r > 60 && r > g * 2.2 && r > b * 2.2) ink = INK.red;
+        else if (g > 60 && g > r * 1.4) ink = INK.green;
+        const a = ink === INK.gray ? 0.25 + L * 0.75 : 0.45 + mx * 0.55;
+        ctx.fillStyle = `rgba(${ink[0]},${ink[1]},${ink[2]},${a.toFixed(2)})`;
+        ctx.fillText(RAMP[ci], x * cw, y * ch);
+      }
+    }
+  }
+
+  const loop = t => { draw(t); requestAnimationFrame(loop); };
+  new ResizeObserver(resize).observe(canvas);
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; }, { rootMargin: "80px" }).observe(canvas);
+  resize();
+  if (!reduce) requestAnimationFrame(loop);
+  return { ...api, redraw: () => draw(performance.now(), true) };
+}
+
+const amber = () => new MeshLambertMaterial({ color: new Color(1.0, 0.55, 0.12) });
+const neutral = (v = 0.8) => new MeshLambertMaterial({ color: new Color(v, v, v) });
+
+/* ───────── сцена 1: сутки по часам, 24 столбца по кругу ───────── */
+function ringScene(scene, camera) {
+  camera.position.set(0, 9.5, 15); camera.lookAt(0, 1.6, 0);
+  const root = new Group(); scene.add(root);
+  const R = 5.2, bars = [];
+  const base = new Mesh(new TorusGeometry(R, 0.05, 6, 160), neutral(0.55));
+  base.rotation.x = Math.PI / 2; root.add(base);
+  const outer = new Mesh(new TorusGeometry(R + 1.25, 0.035, 6, 200), neutral(0.35));
+  outer.rotation.x = Math.PI / 2; root.add(outer);
+  for (let h = 0; h < 24; h++) {
+    const ev = h >= 18 && h <= 22;
+    const geo = new BoxGeometry(0.78, 1, 0.78); geo.translate(0, 0.5, 0);
+    const m = new Mesh(geo, ev ? amber() : neutral(1));
+    const a = (h / 24) * Math.PI * 2;
+    m.position.set(Math.sin(a) * R, 0, -Math.cos(a) * R);
+    m.rotation.y = -a;
+    m.scale.y = 0.01;
+    root.add(m); bars.push(m);
+    if (h % 6 === 0) {
+      const tick = new Mesh(new BoxGeometry(0.16, 0.16, 0.9), neutral(0.6));
+      tick.position.set(Math.sin(a) * (R + 1.6), 0.1, -Math.cos(a) * (R + 1.6)); tick.rotation.y = -a; root.add(tick);
+    }
+  }
+  const target = new Array(24).fill(0.01);
+  let spin = reduce ? 0.35 : 0, vel = 0, drag = null;
+  const el = document.getElementById("ring");
+  el.addEventListener("pointerdown", e => { drag = e.clientX; el.setPointerCapture(e.pointerId); });
+  el.addEventListener("pointermove", e => { if (drag == null) return; vel = (e.clientX - drag) * 0.006; spin += vel; drag = e.clientX; });
+  el.addEventListener("pointerup", () => { drag = null; });
+  return {
+    set(per) { const w = P[per].w; for (let h = 0; h < 24; h++) target[h] = Math.max(0.06, (w * SHARE[h]) / 28.2 * 5.6); },
+    tick(dt) {
+      if (drag == null) { vel *= 0.94; spin += vel + dt * 0.16; }
+      root.rotation.y = spin;
+      bars.forEach((b, i) => { b.scale.y += (target[i] - b.scale.y) * Math.min(1, dt * 4); });
+    },
+    snap() { bars.forEach((b, i) => { b.scale.y = target[i]; }); root.rotation.y = spin; },
+  };
+}
+
+/* ───────── сцена 2: менеджеры в смене, высота = часы на человека ───────── */
+function teamScene(scene, camera) {
+  camera.position.set(0, 5.2, 15.5); camera.lookAt(0, 3.2, 0);
+  const root = new Group(); scene.add(root);
+  const floor = new Mesh(new BoxGeometry(22, 0.3, 0.3), neutral(0.4)); floor.position.y = 0; root.add(floor);
+  const capLine = new Mesh(new BoxGeometry(21, 0.34, 0.34), new MeshBasicMaterial({ color: 0x9aa0ad }));
+  root.add(capLine);
+  const mats = { green: new MeshLambertMaterial({ color: new Color(0.2, 0.95, 0.5) }), amber: amber(), red: new MeshLambertMaterial({ color: new Color(1, 0.12, 0.14) }) };
+  const blocks = [];
+  for (let i = 0; i < 16; i++) {
+    const g = new BoxGeometry(1, 1, 1); g.translate(0, 0.5, 0);
+    const m = new Mesh(g, mats.green); m.scale.set(1, 0.01, 1); m.visible = false; root.add(m); blocks.push({ m, tx: 0, th: 0.01, on: false });
+  }
+  const U = 0.62; // единиц высоты на час
+  capLine.position.set(0, CAP * U, 0.7);
+  return {
+    set(n, load, status) {
+      const gap = Math.min(2.1, 19 / n);
+      blocks.forEach((b, i) => {
+        b.on = i < n; b.tx = (i - (n - 1) / 2) * gap; b.th = b.on ? Math.min(load, 11) * U : 0.01;
+        b.m.material = mats[status];
+        if (b.on) b.m.visible = true;
+      });
+    },
+    tick(dt, t) {
+      blocks.forEach((b, i) => {
+        const k = Math.min(1, dt * 5);
+        b.m.position.x += (b.tx - b.m.position.x) * k;
+        b.m.scale.y += (b.th - b.m.scale.y) * k;
+        if (!b.on && b.m.scale.y < 0.03) b.m.visible = false;
+      });
+      root.rotation.y = reduce ? -0.18 : Math.sin(t * 0.25) * 0.12 - 0.18;
+    },
+    snap() { blocks.forEach(b => { b.m.position.x = b.tx; b.m.scale.y = b.th; b.m.visible = b.on; }); },
+  };
+}
+
+const ring = asciiStage(document.getElementById("ring"), ringScene, { font: 9, fov: 38, fit: { fov: 38, aspect: 1.35 } });
+const team = asciiStage(document.getElementById("team3d"), teamScene, { font: 9, fov: 32, fit: { fov: 32, aspect: 2.6 } });
+
+/* ───────── счётчики ───────── */
+function count(el, to, dec = 0, suffix = "") {
+  const from = parseFloat((el.dataset.v || "0").replace(",", ".")) || 0;
+  el.dataset.v = to;
+  if (reduce) { el.textContent = fmt(to, dec) + suffix; return; }
+  const o = { v: from };
+  gsap.to(o, { v: to, duration: 0.9, ease: "expo.out", onUpdate: () => { el.textContent = fmt(o.v, dec) + suffix; } });
+}
+
+/* ───────── период ───────── */
+function setPer(i) {
+  state.per = i;
+  $$("[data-p]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.p === i));
+  const p = P[i], need = (BASE_H * p.w) / BASE_W;
+  count($("#kWarm"), p.w); count($("#kHot"), p.h); count($("#kHours"), Math.round(need), 0, " ч"); count($("#kShift"), Math.ceil(need / CAP));
+  const ref = ["", "к июню", "к июлю"][i];
+  if (i) { const q = P[i - 1]; $("#kWarmD").textContent = `+${Math.round((p.w / q.w - 1) * 100)}% ${ref}`; $("#kHotD").textContent = `+${Math.round((p.h / q.h - 1) * 100)}% ${ref}`; }
+  else { $("#kWarmD").textContent = "базовый месяц"; $("#kHotD").textContent = "базовый месяц"; }
+  $("#kHoursD").textContent = `${fmt(need / CAP)} смены по 7 ч`;
+  $("#ringCap").textContent = `${p.n[0].toUpperCase() + p.n.slice(1)}: ${p.w} контактов в день, из них около ${Math.round(p.w * 0.64)} вечером`;
+  drawMonths();
+  ring?.set(i); if (reduce) { ring?.snap(); ring?.redraw(); }
+  calc();
+}
+
+/* ───────── ASCII-график по месяцам ───────── */
+function drawMonths() {
+  const W = innerWidth < 600 ? 22 : 40;
+  $("#months").innerHTML = P.map((p, i) => {
+    const n = Math.round((p.w / 176) * W), on = i === state.per;
+    const bar = "█".repeat(n) + "░".repeat(W - n);
+    return `<button class="mrow" data-p="${i}" aria-pressed="${on}"><span class="ml">${p.n.padEnd(6, " ")}</span><span class="mb">${bar}</span><span class="mv">${String(p.w).padStart(4, " ")}</span><span class="mh">${String(p.h).padStart(3, " ")} гор.</span></button>`;
+  }).join("");
+  $$("#months [data-p]").forEach(b => (b.onclick = () => setPer(+b.dataset.p)));
+}
+
+/* ───────── воронка в ASCII ───────── */
+const F = {
+  warm: { s: [["Начали диалог", 64], ["Оформили заказ или внесли деньги", 18], ["Полностью оплатили за 14 дней", 7]], note: "Из 100 тёплых контактов 64 начинают диалог, но до полной оплаты доходят 7" },
+  hot: { s: [["Начали диалог", 82], ["Оформили заказ или внесли деньги", 61], ["Полностью оплатили за 14 дней", 43]], note: "Горячая заявка самая ценная: 43 из 100 оплачивают полностью. Ей нужен ответ человека в первые минуты" },
+};
+const funnelState = [0, 0, 0];
+function drawFun() {
+  const f = F[state.fun], W = innerWidth < 600 ? 24 : 50;
+  $$("[data-f]").forEach(b => b.setAttribute("aria-pressed", b.dataset.f === state.fun));
+  $("#funNote").textContent = f.note;
+  count($("#funBig"), f.s[2][1]);
+  const o = { a: funnelState[0], b: funnelState[1], c: funnelState[2] };
+  const render = () => {
+    $("#funnelChart").innerHTML = f.s.map(([label, v], k) => {
+      const cur = [o.a, o.b, o.c][k], n = Math.round((cur / 100) * W);
+      const cls = k === 2 ? "fb e" : "fb";
+      return `<div class="frow"><div class="fl">${label}<span>${Math.round(cur)} из 100</span></div><div class="${cls}">${"█".repeat(n)}<i>${"·".repeat(W - n)}</i></div></div>`;
+    }).join("");
+  };
+  if (reduce) { [o.a, o.b, o.c] = f.s.map(x => x[1]); render(); }
+  else gsap.to(o, { a: f.s[0][1], b: f.s[1][1], c: f.s[2][1], duration: 0.8, ease: "expo.out", onUpdate: render });
+  f.s.forEach((x, k) => (funnelState[k] = x[1]));
+}
+
+/* ───────── нагрузка ───────── */
+function calc() {
+  const n = state.n, p = P[state.per], L = state.launch;
+  const w = L ? LAUNCH : p.w, hot = L ? Math.round((18 * LAUNCH) / 176) : p.h;
+  const need = L ? (BASE_H * LAUNCH) / BASE_W : (BASE_H * p.w) / BASE_W, load = need / n;
+  $("#nOut").textContent = n;
+  $("#perLbl").textContent = L ? "день запуска" : p.n;
+  count($("#load"), load, 1);
+  $("#needH").textContent = Math.round(need);
+  $("#perM").textContent = fmt(w / n); $("#perHot").textContent = fmt(hot / n);
+  let s, st;
+  if (load > CAP) { s = `Дефицит: не хватает ${Math.ceil(need / CAP - n)} чел. в смене`; st = "red"; }
+  else if (load >= CAP * 0.85) { s = "Баланс: команда загружена полностью"; st = "amber"; }
+  else { s = `Резерв: запас ${fmt(n - need / CAP)} чел. на пики`; st = "green"; }
+  $("#status").textContent = s; $("#status").dataset.s = st;
+  team?.set(n, load, st); if (reduce) { team?.snap(); team?.redraw(); }
+}
+const range = $("#nRange");
+range.addEventListener("input", () => { state.n = +range.value; calc(); });
+$$("[data-n]").forEach(b => (b.onclick = () => { range.value = b.dataset.n; state.n = +b.dataset.n; calc(); }));
+$("#launch").addEventListener("change", e => { state.launch = e.target.checked; calc(); });
+$$("[data-f]").forEach(b => (b.onclick = () => { state.fun = b.dataset.f; drawFun(); }));
+$$("#periodSeg [data-p]").forEach(b => (b.onclick = () => setPer(+b.dataset.p)));
+
+/* ───────── рекомендация ───────── */
+$$("[data-rec]").forEach(b => (b.onclick = () => {
+  const rec = $("#rec");
+  if (!rec.classList.contains("open")) {
+    rec.classList.add("open");
+    if (!reduce) gsap.from("#rec .step", { y: 12, opacity: 0, duration: 0.5, stagger: 0.06, ease: "expo.out", delay: 0.15 });
+  }
+  setTimeout(() => { $("#recbox").scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }); $("#recbox").focus({ preventScroll: true }); }, 80);
+}));
+
+/* ───────── песочные часы ascii.rest ───────── */
+const hg = $("#hourglass");
+if (hg) mount(hg, hourglass);
+
+/* ───────── таймлайн ожидания: 20:14 → 04:54 ───────── */
+function wait() {
+  const el = $("#waitbar"), W = innerWidth < 600 ? 26 : 52;
+  const o = { p: 0 };
+  const paint = () => {
+    const n = Math.round(o.p * W), mins = Math.round(o.p * 520), t = 20 * 60 + 14 + mins;
+    const hh = String(Math.floor(t / 60) % 24).padStart(2, "0"), mm = String(t % 60).padStart(2, "0");
+    el.innerHTML = `<span class="e">●</span>${"━".repeat(n)}<span class="dim">${"─".repeat(W - n)}</span>${o.p >= 1 ? '<span class="g">●</span>' : '<span class="dim">○</span>'}`;
+    $("#waitClock").textContent = `${hh}:${mm}`;
+    $("#waitSpent").textContent = `${Math.floor(mins / 60)} ч ${String(mins % 60).padStart(2, "0")} м`;
+  };
+  if (reduce) { o.p = 1; paint(); return; }
+  paint();
+  ScrollTrigger.create({ trigger: "#speed", start: "top 70%", once: true, onEnter: () => gsap.to(o, { p: 1, duration: 3.2, ease: "power1.inOut", onUpdate: paint }) });
+}
+
+/* ───────── появление секций ───────── */
+if (!reduce) {
+  $$("[data-reveal]").forEach(el => gsap.from(el, { y: 16, opacity: 0, duration: 0.7, ease: "expo.out", scrollTrigger: { trigger: el, start: "top 85%", once: true } }));
+}
+
+/* ───────── смены в ASCII: 2 символа на час ───────── */
+function drawShifts() {
+  const C = 2, L = 24 * C, row = (from, to, ch) => Array.from({ length: L }, (_, k) => (k >= from * C && k < to * C ? ch : " ")).join("");
+  const ax = Array(L + 2).fill(" "); [0, 6, 12, 18, 24].forEach(h => { const t = String(h).padStart(2, "0"); ax[h * C] = t[0]; ax[h * C + 1] = t[1]; });
+  const lab = s => s.padEnd(7, " ");
+  $("#shifts").innerHTML = [
+    `<span class="dim">${lab("")}${ax.join("")}</span>`,
+    `<span class="dim">${lab("день")}</span><b>${row(10, 19, "█")}</b> <span class="dim">3 чел. 10–19</span>`,
+    `<span class="dim">${lab("вечер")}</span><span class="e">${row(14, 23, "█")}</span> <span class="dim">4 чел. 14–23</span>`,
+    `<span class="dim">${lab("заявки")}</span><span class="e">${row(18.5, 22.5, "░")}</span> <span class="dim">64% потока</span>`,
+  ].join("\n");
+}
+drawShifts();
+
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { drawMonths(); drawFun(); wait(); }, 150); });
+setPer(2); drawFun(); wait();

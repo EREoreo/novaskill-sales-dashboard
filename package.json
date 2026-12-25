@@ -1,0 +1,16 @@
+{
+  "name": "novaskill-sales-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/app.js --bundle --minify --format=esm --outfile=app.min.js"
+  },
+  "dependencies": {
+    "ascii.rest": "^1",
+    "gsap": "^3",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25"
+  }
+}
