@@ -7,7 +7,7 @@
 <meta name="description" content="Интерактивный отчёт: стоит ли NovaSkill переходить с аутсорсингового отдела продаж на свою команду и сколько людей нужно">
 <meta name="theme-color" content="#07080d">
 <link rel="preload" href="fonts/ibm-plex-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -21,17 +21,16 @@
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="hero-copy">
-      <p class="meta">Отчёт для коммерческого директора · июнь–август 2026</p>
       <h1>Свой отдел продаж нужен. <em>Начинать с вечерней смены</em></h1>
       <p class="sub">Поток вырос почти вдвое, 64% заявок приходят с 18:30 до 22:30, а подрядчик отвечает в среднем через 8 ч 40 мин. Нужно 7 менеджеров в смене и 12 человек в штате.</p>
       <div class="actions">
         <button class="btn btn-primary" data-rec>Показать рекомендацию</button>
         <a href="#staff" class="btn btn-ghost">Расчёт штата</a>
       </div>
+      <p class="meta">Отчёт для коммерческого директора, июнь–август 2026</p>
     </div>
     <figure class="stage hero-stage" data-stage>
       <canvas id="ring" aria-label="Трёхмерная диаграмма: контакты по часам суток, 24 столбца по кругу. Вечерние часы с 18:30 до 22:30 выделены и в несколько раз выше остальных"></canvas>
-      <div class="clock-marks" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span></div>
       <figcaption>
         <div class="seg" id="periodSeg" role="group" aria-label="Период">
           <button data-p="0">Июнь</button><button data-p="1">Июль</button><button data-p="2" aria-pressed="true">Август</button>
@@ -109,11 +108,10 @@
 <section id="team">
   <div class="wrap">
     <h2 data-reveal>Сколько менеджеров ставить в смену</h2>
-    <p class="lede" data-reveal>Каждый столбец — один менеджер, высота — его полезные часы за смену. Белая линия — норма 7 часов</p>
-    <figure class="stage team-stage" data-stage data-reveal>
-      <canvas id="team3d" aria-label="Трёхмерная сцена: столбцы по числу менеджеров в смене, высота показывает нагрузку на человека"></canvas>
-      <span class="cap-label" aria-hidden="true">7 ч</span>
-      <p class="fallback">Для объёмной сцены нужен браузер с WebGL. Расчёт справа</p>
+    <p class="lede" data-reveal>Каждый человечек — менеджер в смене, столбик над ним — его полезные часы. Пунктир — норма 7 часов</p>
+    <figure class="crew" data-reveal>
+      <pre class="ascii crew-art" id="crew" role="img" aria-label="Менеджеры смены и их нагрузка"></pre>
+      <figcaption class="hint" id="crewCap"></figcaption>
     </figure>
     <div class="controls" data-reveal>
       <div class="ctl">
@@ -166,6 +164,6 @@
 
 <footer><div class="wrap">Данные из тестового задания: условные CRM, телефония и платформа курса, июнь–август 2026. Показатели округлены. Распределение внутри вечернего и дневного окна принято равномерным. Песочные часы: ascii.rest (MIT)</div></footer>
 
-<script type="module" src="app.min.js?v=3"></script>
+<script type="module" src="app.min.js?v=8"></script>
 </body>
 </html>

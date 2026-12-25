@@ -1,5 +1,5 @@
 import {
-  TorusGeometry, WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, Group, Mesh,
+  Vector3, TorusGeometry, WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, Group, Mesh,
   BoxGeometry, CylinderGeometry, MeshLambertMaterial, MeshBasicMaterial,
   AmbientLight, DirectionalLight, Color, UnsignedByteType, RGBAFormat, LinearFilter
 } from "three";
@@ -92,6 +92,25 @@ function asciiStage(canvas, build, opts = {}) {
         ctx.fillText(RAMP[ci], x * cw, y * ch);
       }
     }
+    // подписи поверх ASCII: часы суток и вечернее окно, проецируются из 3D
+    const labels = api.labels?.();
+    if (labels) {
+      const fs = Math.round(ch * 1.05);
+      ctx.font = `500 ${fs}px "IBM Plex Mono", ui-monospace, monospace`;
+      ctx.textAlign = "center";
+      for (const l of labels) {
+        const v = l.pos.clone().project(camera);
+        if (v.z > 1) continue;
+        const sx = (v.x * 0.5 + 0.5) * cols * cw, sy = (-v.y * 0.5 + 0.5) * rows * ch;
+        const tw = ctx.measureText(l.text).width;
+        ctx.fillStyle = "rgba(7,8,13,.85)";
+        ctx.fillRect(sx - tw / 2 - fs * 0.4, sy - fs * 0.15, tw + fs * 0.8, fs * 1.3);
+        ctx.fillStyle = l.accent ? "rgb(240,160,75)" : "rgb(238,240,245)";
+        ctx.fillText(l.text, sx, sy);
+      }
+      ctx.textAlign = "left";
+      ctx.font = `500 ${ch / 1.18}px "IBM Plex Mono", ui-monospace, monospace`;
+    }
   }
 
   const loop = t => { draw(t); requestAnimationFrame(loop); };
@@ -107,7 +126,7 @@ const neutral = (v = 0.8) => new MeshLambertMaterial({ color: new Color(v, v, v)
 
 /* ───────── сцена 1: сутки по часам, 24 столбца по кругу ───────── */
 function ringScene(scene, camera) {
-  camera.position.set(0, 9.5, 15); camera.lookAt(0, 1.6, 0);
+  camera.position.set(0, 8.8, 14); camera.lookAt(0, 1.6, 0);
   const root = new Group(); scene.add(root);
   const R = 5.2, bars = [];
   const base = new Mesh(new TorusGeometry(R, 0.05, 6, 160), neutral(0.55));
@@ -129,6 +148,8 @@ function ringScene(scene, camera) {
     }
   }
   const target = new Array(24).fill(0.01);
+  const lab = (h, r, y) => { const a = (h / 24) * Math.PI * 2; return new Vector3(Math.sin(a) * r, y, -Math.cos(a) * r); };
+  const marks = [[0, "00:00"], [6, "06:00"], [12, "12:00"], [18, "18:00"]].map(([h, t]) => ({ p: lab(h, R + 1.25, 0.15), text: t }));
   let spin = reduce ? 0.35 : 0, vel = 0, drag = null;
   const el = document.getElementById("ring");
   el.addEventListener("pointerdown", e => { drag = e.clientX; el.setPointerCapture(e.pointerId); });
@@ -142,48 +163,18 @@ function ringScene(scene, camera) {
       bars.forEach((b, i) => { b.scale.y += (target[i] - b.scale.y) * Math.min(1, dt * 4); });
     },
     snap() { bars.forEach((b, i) => { b.scale.y = target[i]; }); root.rotation.y = spin; },
+    labels() {
+      root.updateMatrixWorld();
+      const out = marks.map(m => ({ pos: m.p.clone().applyMatrix4(root.matrixWorld), text: m.text }));
+      const top = lab(20.5, R, bars[20].scale.y + 0.7).applyMatrix4(root.matrixWorld);
+      out.push({ pos: top, text: "18:30–22:30 · 64%", accent: true });
+      return out;
+    },
   };
 }
 
-/* ───────── сцена 2: менеджеры в смене, высота = часы на человека ───────── */
-function teamScene(scene, camera) {
-  camera.position.set(0, 5.2, 15.5); camera.lookAt(0, 3.2, 0);
-  const root = new Group(); scene.add(root);
-  const floor = new Mesh(new BoxGeometry(22, 0.3, 0.3), neutral(0.4)); floor.position.y = 0; root.add(floor);
-  const capLine = new Mesh(new BoxGeometry(21, 0.34, 0.34), new MeshBasicMaterial({ color: 0x9aa0ad }));
-  root.add(capLine);
-  const mats = { green: new MeshLambertMaterial({ color: new Color(0.2, 0.95, 0.5) }), amber: amber(), red: new MeshLambertMaterial({ color: new Color(1, 0.12, 0.14) }) };
-  const blocks = [];
-  for (let i = 0; i < 16; i++) {
-    const g = new BoxGeometry(1, 1, 1); g.translate(0, 0.5, 0);
-    const m = new Mesh(g, mats.green); m.scale.set(1, 0.01, 1); m.visible = false; root.add(m); blocks.push({ m, tx: 0, th: 0.01, on: false });
-  }
-  const U = 0.62; // единиц высоты на час
-  capLine.position.set(0, CAP * U, 0.7);
-  return {
-    set(n, load, status) {
-      const gap = Math.min(2.1, 19 / n);
-      blocks.forEach((b, i) => {
-        b.on = i < n; b.tx = (i - (n - 1) / 2) * gap; b.th = b.on ? Math.min(load, 11) * U : 0.01;
-        b.m.material = mats[status];
-        if (b.on) b.m.visible = true;
-      });
-    },
-    tick(dt, t) {
-      blocks.forEach((b, i) => {
-        const k = Math.min(1, dt * 5);
-        b.m.position.x += (b.tx - b.m.position.x) * k;
-        b.m.scale.y += (b.th - b.m.scale.y) * k;
-        if (!b.on && b.m.scale.y < 0.03) b.m.visible = false;
-      });
-      root.rotation.y = reduce ? -0.18 : Math.sin(t * 0.25) * 0.12 - 0.18;
-    },
-    snap() { blocks.forEach(b => { b.m.position.x = b.tx; b.m.scale.y = b.th; b.m.visible = b.on; }); },
-  };
-}
+const ring = asciiStage(document.getElementById("ring"), ringScene, { font: 9, fov: 38, fit: { fov: 38, aspect: 1.3 } });
 
-const ring = asciiStage(document.getElementById("ring"), ringScene, { font: 9, fov: 38, fit: { fov: 38, aspect: 1.35 } });
-const team = asciiStage(document.getElementById("team3d"), teamScene, { font: 9, fov: 32, fit: { fov: 32, aspect: 2.6 } });
 
 /* ───────── счётчики ───────── */
 function count(el, to, dec = 0, suffix = "") {
@@ -245,6 +236,39 @@ function drawFun() {
   f.s.forEach((x, k) => (funnelState[k] = x[1]));
 }
 
+/* ───────── смена в ASCII: человечки и их часы ───────── */
+let crewPrev = { n: 0, h: 0 }, crewTw = null;
+function crewFrame(n, load, st, grow) {
+  const mob = innerWidth < 640, P = mob ? 4 : 6, ROWS = 11, lines = [];
+  const lab = (s) => s.padStart(4, " ") + " ";
+  const shown = Math.min(load, ROWS) * grow;
+  for (let r = ROWS; r >= 1; r--) {
+    let line = `<span class="dim">${lab(r === 7 ? "7 ч" : r === ROWS ? "11" : r === 1 ? "1" : "")}</span>`;
+    for (let k = 0; k < n; k++) {
+      const filled = shown >= r ? "███" : shown >= r - 0.5 ? "▄▄▄" : null;
+      const gap = " ".repeat(P - 3);
+      if (filled) line += `<span class="${st}">${filled}</span>` + (r === 7 ? `<span class="norm">${"╌".repeat(P - 3)}</span>` : gap);
+      else line += r === 7 ? `<span class="norm">${"╌".repeat(P)}</span>` : "   " + gap;
+    }
+    if (r === 7) line += ' <span class="norm">норма</span>';
+    lines.push(line);
+  }
+  const man = [" o ", "/|\\", "/ \\"];
+  for (const part of man) lines.push(`<span class="dim">${lab("")}</span>` + Array.from({ length: n }, () => `<span class="p">${part}</span>` + " ".repeat(P - 3)).join(""));
+  $("#crew").innerHTML = lines.join("\n");
+}
+function drawCrew(n, load, st) {
+  const cap = { green: "запас", amber: "полная загрузка", red: "перегрузка" }[st];
+  $("#crewCap").textContent = `В смене ${n} чел., у каждого ${fmt(load)} ч из 7: ${cap}`;
+  const o = { g: 0 };
+  if (reduce) return crewFrame(n, load, st, 1);
+  const from = crewPrev.n === n ? Math.min(1, crewPrev.h / load) : 0;
+  crewPrev = { n, h: load };
+  o.g = from;
+  crewTw?.kill();
+  crewTw = gsap.to(o, { g: 1, duration: 0.6, ease: "expo.out", onUpdate: () => crewFrame(n, load, st, o.g) });
+}
+
 /* ───────── нагрузка ───────── */
 function calc() {
   const n = state.n, p = P[state.per], L = state.launch;
@@ -260,7 +284,7 @@ function calc() {
   else if (load >= CAP * 0.85) { s = "Баланс: команда загружена полностью"; st = "amber"; }
   else { s = `Резерв: запас ${fmt(n - need / CAP)} чел. на пики`; st = "green"; }
   $("#status").textContent = s; $("#status").dataset.s = st;
-  team?.set(n, load, st); if (reduce) { team?.snap(); team?.redraw(); }
+  drawCrew(n, load, st);
 }
 const range = $("#nRange");
 range.addEventListener("input", () => { state.n = +range.value; calc(); });
@@ -290,7 +314,7 @@ function wait() {
   const paint = () => {
     const n = Math.round(o.p * W), mins = Math.round(o.p * 520), t = 20 * 60 + 14 + mins;
     const hh = String(Math.floor(t / 60) % 24).padStart(2, "0"), mm = String(t % 60).padStart(2, "0");
-    el.innerHTML = `<span class="e">●</span>${"━".repeat(n)}<span class="dim">${"─".repeat(W - n)}</span>${o.p >= 1 ? '<span class="g">●</span>' : '<span class="dim">○</span>'}`;
+    el.innerHTML = `<span class="e">●</span>${"━".repeat(n)}<i>${"─".repeat(W - n)}</i>${o.p >= 1 ? '<span class="g">●</span>' : '<i>○</i>'}`;
     $("#waitClock").textContent = `${hh}:${mm}`;
     $("#waitSpent").textContent = `${Math.floor(mins / 60)} ч ${String(mins % 60).padStart(2, "0")} м`;
   };
