@@ -201,73 +201,47 @@ function setPer(i) {
   calc();
 }
 
-/* ───────── ASCII-график по месяцам ───────── */
+/* ───────── график по месяцам ───────── */
 function drawMonths() {
-  const W = innerWidth < 600 ? 22 : 40;
-  $("#months").innerHTML = P.map((p, i) => {
-    const n = Math.round((p.w / 176) * W), on = i === state.per;
-    const bar = "█".repeat(n) + "░".repeat(W - n);
-    return `<button class="mrow" data-p="${i}" aria-pressed="${on}"><span class="ml">${p.n.padEnd(6, " ")}</span><span class="mb">${bar}</span><span class="mv">${String(p.w).padStart(4, " ")}</span><span class="mh">${String(p.h).padStart(3, " ")} гор.</span></button>`;
-  }).join("");
-  $$("#months [data-p]").forEach(b => (b.onclick = () => setPer(+b.dataset.p)));
+  const box = $("#months");
+  if (!box.children.length) {
+    box.innerHTML = P.map((p, i) => `<button class="mrow" data-p="${i}"><span class="ml">${p.n[0].toUpperCase() + p.n.slice(1)}</span><span class="track"><span class="fill" style="width:0"></span></span><span class="mv">${p.w}</span><span class="mh">${p.h} гор.</span></button>`).join("");
+    $$("#months [data-p]").forEach(b => (b.onclick = () => setPer(+b.dataset.p)));
+    requestAnimationFrame(() => requestAnimationFrame(() => $$("#months .fill").forEach((f, i) => (f.style.width = (P[i].w / 200) * 100 + "%"))));
+  }
+  $$("#months .mrow").forEach((b, i) => b.setAttribute("aria-pressed", i === state.per));
 }
 
-/* ───────── воронка в ASCII ───────── */
+/* ───────── воронка ───────── */
 const F = {
   warm: { s: [["Начали диалог", 64], ["Оформили заказ или внесли деньги", 18], ["Полностью оплатили за 14 дней", 7]], note: "Из 100 тёплых контактов 64 начинают диалог, но до полной оплаты доходят 7" },
   hot: { s: [["Начали диалог", 82], ["Оформили заказ или внесли деньги", 61], ["Полностью оплатили за 14 дней", 43]], note: "Горячая заявка самая ценная: 43 из 100 оплачивают полностью. Ей нужен ответ человека в первые минуты" },
 };
-const funnelState = [0, 0, 0];
-let funTw = null;
 function drawFun() {
-  const f = F[state.fun], W = innerWidth < 600 ? 24 : 50;
+  const f = F[state.fun], box = $("#funnelChart");
   $$("[data-f]").forEach(b => b.setAttribute("aria-pressed", b.dataset.f === state.fun));
   $("#funNote").textContent = f.note;
   count($("#funBig"), f.s[2][1]);
-  const o = { a: funnelState[0], b: funnelState[1], c: funnelState[2] };
-  const render = () => {
-    $("#funnelChart").innerHTML = f.s.map(([label, v], k) => {
-      const cur = [o.a, o.b, o.c][k], n = Math.round((cur / 100) * W);
-      const cls = k === 2 ? "fb e" : "fb";
-      return `<div class="frow"><div class="fl">${label}<span>${Math.round(cur)} из 100</span></div><div class="${cls}">${"█".repeat(n)}<i>${"·".repeat(W - n)}</i></div></div>`;
-    }).join("");
-  };
-  if (reduce) { [o.a, o.b, o.c] = f.s.map(x => x[1]); render(); }
-  else { const s0 = [o.a, o.b, o.c], s1 = f.s.map(x => x[1]); funTw?.stop(); funTw = animate(0, 1, { ...SPRING, onUpdate: k => { o.a = s0[0] + (s1[0] - s0[0]) * k; o.b = s0[1] + (s1[1] - s0[1]) * k; o.c = s0[2] + (s1[2] - s0[2]) * k; render(); } }); }
-  f.s.forEach((x, k) => (funnelState[k] = x[1]));
+  if (!box.children.length) box.innerHTML = f.s.map(() => `<div class="frow"><div class="fl"><b style="font-weight:400"></b><span></span></div><div class="track"><div class="fill" style="width:0"></div></div></div>`).join("");
+  [...box.children].forEach((row, k) => {
+    row.querySelector("b").textContent = f.s[k][0];
+    count(row.querySelector("span"), f.s[k][1], 0, " из 100");
+    requestAnimationFrame(() => (row.querySelector(".fill").style.width = f.s[k][1] + "%"));
+  });
 }
 
-/* ───────── смена в ASCII: человечки и их часы ───────── */
-let crewPrev = { n: 0, h: 0 }, crewTw = null;
-function crewFrame(n, load, st, grow) {
-  const mob = innerWidth < 640, P = mob ? 4 : 6, ROWS = 11, lines = [];
-  const lab = (s) => s.padStart(4, " ") + " ";
-  const shown = Math.min(load, ROWS) * grow;
-  for (let r = ROWS; r >= 1; r--) {
-    let line = `<span class="dim">${lab(r === 7 ? "7 ч" : r === ROWS ? "11" : r === 1 ? "1" : "")}</span>`;
-    for (let k = 0; k < n; k++) {
-      const filled = shown >= r ? "███" : shown >= r - 0.5 ? "▄▄▄" : null;
-      const gap = " ".repeat(P - 3);
-      if (filled) line += `<span class="${st}">${filled}</span>` + (r === 7 ? `<span class="norm">${"╌".repeat(P - 3)}</span>` : gap);
-      else line += r === 7 ? `<span class="norm">${"╌".repeat(P)}</span>` : "   " + gap;
-    }
-    if (r === 7) line += ' <span class="norm">норма</span>';
-    lines.push(line);
-  }
-  const man = [" o ", "/|\\", "/ \\"];
-  for (const part of man) lines.push(`<span class="dim">${lab("")}</span>` + Array.from({ length: n }, () => `<span class="p">${part}</span>` + " ".repeat(P - 3)).join(""));
-  $("#crew").innerHTML = lines.join("\n");
-}
+/* ───────── смена: столбик на каждого менеджера ───────── */
+const PERSON = '<svg viewBox="0 0 22 28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="7" r="4.5"/><path d="M2.5 27c0-5.2 3.8-9 8.5-9s8.5 3.8 8.5 9"/><path d="M5.5 7.5c0-3.4 2.5-6 5.5-6s5.5 2.6 5.5 6"/><path d="M15.8 9.5l.6 2.2-2.4.6"/></svg>';
 function drawCrew(n, load, st) {
+  const cols = $("#crewCols"), chart = $("#crew");
+  chart.dataset.s = st;
+  while (cols.children.length < n) { const c = document.createElement("div"); c.className = "col"; c.innerHTML = '<div class="bar"></div>' + PERSON; cols.appendChild(c); if (!reduce) animate(c, { opacity: [0, 1], y: [8, 0] }, SPRING); }
+  while (cols.children.length > n) cols.lastChild.remove();
+  const svgH = cols.querySelector("svg")?.getBoundingClientRect().height || 28;
+  const pct = Math.min(load, 11) / 11;
+  requestAnimationFrame(() => $$(".bar", cols).forEach(b => (b.style.height = `calc((100% - ${svgH + 8}px) * ${pct})`)));
   const cap = { green: "запас", amber: "полная загрузка", red: "перегрузка" }[st];
   $("#crewCap").textContent = `В смене ${n} чел., у каждого ${fmt(load)} ч из 7: ${cap}`;
-  const o = { g: 0 };
-  if (reduce) return crewFrame(n, load, st, 1);
-  const from = crewPrev.n === n ? Math.min(1, crewPrev.h / load) : 0;
-  crewPrev = { n, h: load };
-  o.g = from;
-  crewTw?.stop();
-  crewTw = animate(o.g, 1, { ...SPRING, onUpdate: g => crewFrame(n, load, st, g) });
 }
 
 /* ───────── нагрузка ───────── */
@@ -336,19 +310,18 @@ if (!reduce && "IntersectionObserver" in window) {
   animate(".hero-stage", { opacity: [0, 1], scale: [0.96, 1] }, { duration: 1.2, ease: EASE, delay: 0.2 });
 }
 
-/* ───────── смены в ASCII: 2 символа на час ───────── */
+/* ───────── расписание смен на шкале суток ───────── */
 function drawShifts() {
-  const C = 2, L = 24 * C, row = (from, to, ch) => Array.from({ length: L }, (_, k) => (k >= from * C && k < to * C ? ch : " ")).join("");
-  const ax = Array(L + 2).fill(" "); [0, 6, 12, 18, 24].forEach(h => { const t = String(h).padStart(2, "0"); ax[h * C] = t[0]; ax[h * C + 1] = t[1]; });
-  const lab = s => s.padEnd(7, " ");
+  const seg = (a, b, bg) => `<span class="seg-b" style="left:${(a / 24) * 100}%;width:${((b - a) / 24) * 100}%;background:${bg}"></span>`;
+  const ticks = [0, 6, 12, 18, 24].map(h => `<span class="t" style="left:${(h / 24) * 100}%">${String(h).padStart(2, "0")}:00</span>`).join("");
   $("#shifts").innerHTML = [
-    `<span class="dim">${lab("")}${ax.join("")}</span>`,
-    `<span class="dim">${lab("день")}</span><b>${row(10, 19, "█")}</b> <span class="dim">3 чел. 10–19</span>`,
-    `<span class="dim">${lab("вечер")}</span><span class="e">${row(14, 23, "█")}</span> <span class="dim">4 чел. 14–23</span>`,
-    `<span class="dim">${lab("заявки")}</span><span class="e">${row(18.5, 22.5, "░")}</span> <span class="dim">64% потока</span>`,
-  ].join("\n");
+    `<div class="srow ax"><span></span><div class="tl">${ticks}</div><span></span></div>`,
+    `<div class="srow"><span>День</span><div class="tl">${seg(10, 19, "var(--t1)")}</div><span class="r">3 чел., 10–19</span></div>`,
+    `<div class="srow"><span>Вечер</span><div class="tl">${seg(14, 23, "var(--accent)")}</div><span class="r">4 чел., 14–23</span></div>`,
+    `<div class="srow"><span>Заявки</span><div class="tl">${seg(18.5, 22.5, "repeating-linear-gradient(135deg,rgba(240,160,75,.9) 0 4px,rgba(240,160,75,.35) 4px 8px)")}</div><span class="r">64% потока</span></div>`,
+  ].join("");
 }
 drawShifts();
 
-let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { drawMonths(); drawFun(); wait(); }, 150); });
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { calc(); }, 150); });
 setPer(2); drawFun(); wait();
